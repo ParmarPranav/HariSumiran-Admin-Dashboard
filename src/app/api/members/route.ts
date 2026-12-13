@@ -4,7 +4,7 @@ import { Member, Family, User, AuditLog } from "@/models";
 import { buildMemberScopeFilter, buildRoleMemberFilter } from "@/lib/authScope";
 import { getCaller } from "@/lib/session";
 import { initialMembers } from "@/lib/seedData";
-import { sendNewUserOnboardingAlert } from "@/lib/email";
+import { notifySuperAdminsNewUser } from "@/lib/notifications";
 
 export async function GET(req: Request) {
   try {
@@ -163,9 +163,9 @@ export async function POST(req: Request) {
       description: `Registered canonical member: ${name} (${memberCode}) in family ${resolvedFamilyName}`,
     });
 
-    // Send Super Admin Onboarding Alert
+    // Send Super Admin Onboarding Alert (FCM Push + Email)
     try {
-      await sendNewUserOnboardingAlert({
+      await notifySuperAdminsNewUser({
         name,
         gujaratiName,
         phone: phone.replace(/\D/g, ""),
