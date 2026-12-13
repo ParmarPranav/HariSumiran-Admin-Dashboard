@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { Sabha, AuditLog } from "@/models";
+import { AuditLog, Sabha } from "@/models";
+import { ensureSaturdaySabha } from "@/lib/saturday-sabha";
+import { canScheduleSaturday, YOUTH_SABHA } from "@/lib/saturday-sabha-calendar";
 
 export async function GET(req: Request) {
   try {
@@ -23,68 +25,68 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  let body;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ success: false, error: "Invalid Sabha details." }, { status: 400 });
+  }
+  if (!body || typeof body.date !== "string" || !canScheduleSaturday(body.date)) {
+    return NextResponse.json(
+      { success: false, error: "Choose an upcoming Saturday in India time." },
+      { status: 400 },
+    );
+  }
+  if (body.type !== YOUTH_SABHA.type) {
+    return NextResponse.json(
+      { success: false, error: "Only Saturday Youth Sabha is open for scheduling." },
+      { status: 400 },
+    );
+  }
+
+  const title = typeof body.title === "string" ? body.title.trim() : "";
+  const gujaratiTitle = typeof body.gujaratiTitle === "string" ? body.gujaratiTitle.trim() : "";
+  const location = typeof body.location === "string" ? body.location.trim() : "";
+  const expectedCount = body.expectedCount;
+  if (!title || !location || !Number.isInteger(expectedCount) || expectedCount <= 0) {
+    return NextResponse.json(
+      { success: false, error: "Enter a title, venue, and positive expected count." },
+      { status: 400 },
+    );
+  }
+
   try {
     await connectDB();
-    const body = await req.json();
-    const {
-      title,
-      gujaratiTitle,
-      type = "Evening Sabha",
-      date,
-      startTime = "18:00",
-      endTime = "20:00",
-      location = "Main Satsang Hall, Nadiad",
-      expectedCount = 120,
-      checklist = [],
-      notes,
-    } = body;
-
-    if (!title || !date) {
-      return NextResponse.json({ success: false, error: "Title and Date are required." }, { status: 400 });
+    const { sabha, created } = await ensureSaturdaySabha(body.date, {
+      title, gujaratiTitle, location, expectedCount,
+    });
+    if (sabha.status === "Cancelled") {
+      return NextResponse.json(
+        { success: false, error: "This Saturday’s Sabha has been cancelled." },
+        { status: 409 },
+      );
     }
-
-    const count = await Sabha.countDocuments();
-    const sabhaCode = `SAB-${date.replace(/-/g, "")}-${String(count + 1).slice(-2)}`;
-
-    const defaultChecklist =
-      checklist.length > 0
-        ? checklist
-        : [
-            { item: "Microphone & Sound System Checked", completed: false },
-            { item: "Stage Floral Decoration Setup", completed: false },
-            { item: "Mahaprasad Kitchen Readiness", completed: false },
-            { item: "Live Streaming Setup", completed: false },
-            { item: "Parking & Shoe Stand Volunteers", completed: false },
-          ];
-
-    const sabha = await Sabha.create({
-      sabhaCode,
-      title,
-      gujaratiTitle: gujaratiTitle || "",
-      type,
-      date,
-      startTime,
-      endTime,
-      location,
-      status: "Scheduled",
-      expectedCount,
-      presentCount: 0,
-      checklist: defaultChecklist,
-      notes: notes || "",
-    });
-
-    await AuditLog.create({
-      actorId: "usr-current",
-      actorName: "Active User",
-      actorRole: "karyakarta",
-      action: "SCHEDULE_SABHA",
-      module: "Sabha",
-      recordId: sabha._id.toString(),
-      description: `Scheduled ${type}: ${title} for ${date}`,
-    });
-
-    return NextResponse.json({ success: true, message: "Sabha scheduled successfully", sabha });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    if (created) {
+      try {
+        await AuditLog.create({
+          actorId: "usr-current",
+          actorName: "Active User",
+          actorRole: "karyakarta",
+          action: "SCHEDULE_SABHA",
+          module: "Sabha",
+          recordId: sabha._id.toString(),
+          description: `Scheduled ${YOUTH_SABHA.type}: ${title} for ${body.date}`,
+        });
+      } catch {
+        console.error("Could not write the Sabha publish audit entry");
+      }
+    }
+    return NextResponse.json({ success: true, sabha, created }, { status: created ? 201 : 200 });
+  } catch (error) {
+    console.error("Saturday Sabha publish failed", error instanceof Error ? error.name : "Unknown error");
+    return NextResponse.json(
+      { success: false, error: "Could not publish the Sabha. Try again." },
+      { status: 500 },
+    );
   }
 }

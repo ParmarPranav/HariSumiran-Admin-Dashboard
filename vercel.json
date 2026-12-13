@@ -1,0 +1,5 @@
+{
+  "crons": [
+    { "path": "/api/cron/saturday-sabha", "schedule": "0 3 * * *" }
+  ]
+}
