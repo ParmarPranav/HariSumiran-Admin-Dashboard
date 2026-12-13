@@ -36,6 +36,34 @@ function getDefaultTitle(type: ResponsibilityType): { title: string; gujaratiTit
   }
 }
 
+/**
+ * Roles are independent and scoped: a Thal Captain must be linked to a family
+ * and a Sabha Karyakarta must cover at least one zone. Normalises the legacy
+ * single `zone` / `sabhaType` fields into `zones` / `sabhaTypes` arrays.
+ * Returns an error message, or null when valid.
+ */
+function normaliseAndValidateScope(type: string, scope: any, user: any): string | null {
+  if (type === "thal_captain") {
+    const familyId = (scope.familyId || user.familyId || "").toString().trim();
+    if (!familyId) return "A Thal Captain must be linked to a family (scope.familyId).";
+    scope.familyId = familyId;
+  }
+  if (type === "sabha_karyakarta") {
+    const zones = Array.from(
+      new Set([...(Array.isArray(scope.zones) ? scope.zones : []), scope.zone].filter((z: any) => z && `${z}`.trim()))
+    ).map((z: any) => `${z}`.trim());
+    if (zones.length === 0) return "A Sabha Karyakarta must be assigned at least one zone (scope.zones).";
+    const sabhaTypes = Array.from(
+      new Set([...(Array.isArray(scope.sabhaTypes) ? scope.sabhaTypes : []), scope.sabhaType].filter(Boolean))
+    );
+    scope.zones = zones;
+    scope.zone = zones[0]; // kept for older app builds that read a single zone
+    scope.sabhaTypes = sabhaTypes;
+    if (sabhaTypes.length > 0) scope.sabhaType = sabhaTypes[0];
+  }
+  return null;
+}
+
 // GET /api/super-admin/users/[id]/roles
 export async function GET(
   req: Request,
@@ -106,6 +134,13 @@ export async function POST(
       user.responsibilities = [];
     }
 
+    const existingScope: any = user.responsibilities.find((r: any) => r.type === type)?.scope || {};
+    const mergedScope: any = { ...(existingScope.toObject?.() ?? existingScope), ...scope };
+    const scopeError = normaliseAndValidateScope(type, mergedScope, user);
+    if (scopeError) {
+      return NextResponse.json({ success: false, error: scopeError }, { status: 400 });
+    }
+
     // Check if role of this type already exists
     const existingIndex = user.responsibilities.findIndex((r: any) => r.type === type);
     if (existingIndex !== -1) {
@@ -113,7 +148,7 @@ export async function POST(
       user.responsibilities[existingIndex].active = true;
       if (title) user.responsibilities[existingIndex].title = title;
       if (gujaratiTitle) user.responsibilities[existingIndex].gujaratiTitle = gujaratiTitle;
-      if (scope) user.responsibilities[existingIndex].scope = { ...user.responsibilities[existingIndex].scope, ...scope };
+      user.responsibilities[existingIndex].scope = mergedScope;
       if (permissions && permissions.length > 0) user.responsibilities[existingIndex].permissions = permissions;
     } else {
       const defaults = getDefaultTitle(type);
@@ -121,7 +156,7 @@ export async function POST(
         type,
         title: title || defaults.title,
         gujaratiTitle: gujaratiTitle || defaults.gujaratiTitle,
-        scope,
+        scope: mergedScope,
         permissions,
         active: true,
         assignedAt: new Date(),
@@ -215,7 +250,15 @@ export async function PUT(
       }
       if (title !== undefined) resp.title = title;
       if (gujaratiTitle !== undefined) resp.gujaratiTitle = gujaratiTitle;
-      if (scope !== undefined) resp.scope = { ...resp.scope, ...scope };
+      if (scope !== undefined) {
+        const current: any = (resp.scope as any)?.toObject?.() ?? resp.scope ?? {};
+        const merged: any = { ...current, ...scope };
+        const scopeError = normaliseAndValidateScope(resp.type, merged, user);
+        if (scopeError) {
+          return NextResponse.json({ success: false, error: scopeError }, { status: 400 });
+        }
+        resp.scope = merged;
+      }
       if (permissions !== undefined) resp.permissions = permissions;
 
       // Sync captain flag if thal_captain was deactivated

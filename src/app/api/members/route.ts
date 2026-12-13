@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { Member, Family, User, AuditLog } from "@/models";
-import { resolveUserScope, buildMemberScopeFilter, findUserByIdentifier } from "@/lib/authScope";
+import { buildMemberScopeFilter, buildRoleMemberFilter } from "@/lib/authScope";
+import { getCaller } from "@/lib/session";
 import { initialMembers } from "@/lib/seedData";
 import { sendNewUserOnboardingAlert } from "@/lib/email";
 
@@ -18,15 +19,10 @@ export async function GET(req: Request) {
     const gender = searchParams.get("gender");
     const userId = searchParams.get("userId");
 
-    // Extract Bearer token if present
-    const authHeader = req.headers.get("authorization");
-    let callerIdentifier = userId;
-    if (!callerIdentifier && authHeader && authHeader.startsWith("Bearer ")) {
-      callerIdentifier = authHeader.replace("Bearer ", "");
-    }
-
-    const user = await findUserByIdentifier(callerIdentifier);
-    const scope = resolveUserScope(user as any);
+    const callerResult = await getCaller(req, userId);
+    if (!callerResult.ok) return callerResult.response;
+    const { caller } = callerResult;
+    const scope = caller.scope;
 
     const query: any = {};
 
@@ -62,6 +58,12 @@ export async function GET(req: Request) {
 
     if (gender && gender !== "All") {
       query.gender = gender;
+    }
+
+    if (caller.mode === "token") {
+      // Role-scoped session: never fall back to sample data.
+      const scoped = await Member.find(buildRoleMemberFilter(scope, query)).sort({ attendanceStreak: -1, createdAt: -1 });
+      return NextResponse.json({ success: true, count: scoped.length, members: scoped });
     }
 
     const scopedFilter = buildMemberScopeFilter(scope, query);

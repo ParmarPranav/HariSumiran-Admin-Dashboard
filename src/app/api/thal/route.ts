@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { ThalSchedule, Family, AuditLog } from "@/models";
 import { initialFamilies } from "@/lib/seedData";
+import { buildRoleThalFilter } from "@/lib/authScope";
+import { getCaller, forbidden } from "@/lib/session";
 
 export async function GET(req: Request) {
   try {
@@ -9,9 +11,19 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const month = searchParams.get("month"); // e.g., "2026-09"
 
+    const callerResult = await getCaller(req);
+    if (!callerResult.ok) return callerResult.response;
+    const { caller } = callerResult;
+
     const query: any = {};
     if (month) {
       query.date = { $regex: `^${month}` };
+    }
+
+    // Role-scoped session: captains/members see only their own family's turns.
+    if (caller.mode === "token" && !caller.scope.isAdmin) {
+      const own = await ThalSchedule.find(buildRoleThalFilter(caller.scope, query)).sort({ date: 1, mealType: 1 });
+      return NextResponse.json({ success: true, count: own.length, schedules: own, fairnessRanking: [] });
     }
 
     let schedules = await ThalSchedule.find(query).sort({ date: 1, mealType: 1 });
@@ -109,6 +121,11 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     await connectDB();
+    const callerResult = await getCaller(req);
+    if (!callerResult.ok) return callerResult.response;
+    if (callerResult.caller.mode === "token" && !callerResult.caller.scope.isAdmin) {
+      return forbidden("Only Mandir Admins can assign or generate Thal turns.");
+    }
     const body = await req.json();
     const {
       action,
@@ -284,6 +301,16 @@ export async function PUT(req: Request) {
     const schedule = await ThalSchedule.findById(id);
     if (!schedule) {
       return NextResponse.json({ success: false, error: "Thal schedule entry not found" }, { status: 404 });
+    }
+
+    const callerResult = await getCaller(req);
+    if (!callerResult.ok) return callerResult.response;
+    const { caller } = callerResult;
+    if (caller.mode === "token" && !caller.scope.isAdmin) {
+      const ownTurn =
+        caller.scope.activeRole === "captain" &&
+        (caller.scope.familyKeys || []).includes(schedule.assignedFamilyId);
+      if (!ownTurn) return forbidden("You can only update your own family's Thal turn.");
     }
 
     if (status) schedule.status = status;

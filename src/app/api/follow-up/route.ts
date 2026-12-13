@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { FollowUpCase, Family, User, AuditLog } from "@/models";
-import { resolveUserScope, buildFollowUpScopeFilter, findUserByIdentifier } from "@/lib/authScope";
+import { buildFollowUpScopeFilter, buildRoleFollowUpFilter } from "@/lib/authScope";
+import { getCaller } from "@/lib/session";
 import { initialFollowUpCases } from "@/lib/seedData";
 
 export async function GET(req: Request) {
@@ -13,13 +14,20 @@ export async function GET(req: Request) {
     const status = searchParams.get("status");
     const userId = searchParams.get("userId");
 
-    const user = await findUserByIdentifier(userId);
-    const scope = resolveUserScope(user as any);
+    const callerResult = await getCaller(req, userId);
+    if (!callerResult.ok) return callerResult.response;
+    const { caller } = callerResult;
+    const scope = caller.scope;
 
     const query: any = {};
     if (category && category !== "All") query.category = category;
     if (urgency && urgency !== "All") query.urgency = urgency;
     if (status && status !== "All") query.status = status;
+
+    if (caller.mode === "token") {
+      const scoped = await FollowUpCase.find(buildRoleFollowUpFilter(scope, query)).sort({ dueDate: 1, createdAt: -1 });
+      return NextResponse.json({ success: true, count: scoped.length, cases: scoped });
+    }
 
     const scopedFilter = buildFollowUpScopeFilter(scope, query);
     let cases = await FollowUpCase.find(scopedFilter).sort({ dueDate: 1, createdAt: -1 });

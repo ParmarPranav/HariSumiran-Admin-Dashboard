@@ -32,8 +32,10 @@ export interface IUserResponsibility {
   title?: string;
   gujaratiTitle?: string;
   scope?: {
-    sabhaType?: SabhaCategoryType;
-    zone?: string; // e.g. "North Nadiad", "Central Nadiad", "South Nadiad", "East Nadiad", "West Nadiad"
+    sabhaType?: SabhaCategoryType; // Legacy single value; prefer sabhaTypes
+    sabhaTypes?: SabhaCategoryType[]; // Karyakarta may cover several sabha types (empty = all types in their zones)
+    zone?: string; // Legacy single value; prefer zones. e.g. "North Nadiad"
+    zones?: string[]; // Karyakarta may cover several zones
     area?: string;
     familyId?: string;
     department?: string;
@@ -70,6 +72,8 @@ export interface IUser extends Document {
     updatedAt: Date;
   }[];
   lastLoginAt?: Date;
+  failedPinAttempts?: number;
+  pinLockedUntil?: Date;
   createdAt: Date;
 }
 
@@ -93,7 +97,9 @@ const UserResponsibilitySchema = new Schema<IUserResponsibility>(
     gujaratiTitle: { type: String },
     scope: {
       sabhaType: { type: String },
+      sabhaTypes: [{ type: String }],
       zone: { type: String },
+      zones: [{ type: String }],
       area: { type: String },
       familyId: { type: String },
       department: { type: String },
@@ -131,6 +137,8 @@ const UserSchema = new Schema<IUser>({
     },
   ],
   lastLoginAt: { type: Date },
+  failedPinAttempts: { type: Number, default: 0 },
+  pinLockedUntil: { type: Date },
   createdAt: { type: Date, default: Date.now },
 });
 

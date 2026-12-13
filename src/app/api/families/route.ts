@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { Family, Member, AuditLog } from "@/models";
-import { resolveUserScope, findUserByIdentifier } from "@/lib/authScope";
+import { buildRoleFamilyFilter } from "@/lib/authScope";
+import { getCaller } from "@/lib/session";
 
 export async function GET(req: Request) {
   try {
@@ -14,14 +15,10 @@ export async function GET(req: Request) {
     const status = searchParams.get("status");
     const userId = searchParams.get("userId");
 
-    const authHeader = req.headers.get("authorization");
-    let callerIdentifier = userId;
-    if (!callerIdentifier && authHeader && authHeader.startsWith("Bearer ")) {
-      callerIdentifier = authHeader.replace("Bearer ", "");
-    }
-
-    const user = await findUserByIdentifier(callerIdentifier);
-    const scope = resolveUserScope(user as any);
+    const callerResult = await getCaller(req, userId);
+    if (!callerResult.ok) return callerResult.response;
+    const { caller } = callerResult;
+    const scope = caller.scope;
 
     const query: any = {};
 
@@ -53,7 +50,8 @@ export async function GET(req: Request) {
       query.status = status;
     }
 
-    const families = await Family.find(query).sort({ lastInteractionAt: -1, createdAt: -1 });
+    const filter = caller.mode === "token" ? buildRoleFamilyFilter(scope, query) : query;
+    const families = await Family.find(filter).sort({ lastInteractionAt: -1, createdAt: -1 });
     const count = families.length;
 
     return NextResponse.json({

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { ThalSwapRequest, ThalSchedule, ActionableNotification } from "@/models";
+import { getCaller, swapDecisionDenied } from "@/lib/session";
 
 export async function PUT(
   req: Request,
@@ -26,6 +27,11 @@ export async function PUT(
     if (!swap) {
       return NextResponse.json({ success: false, error: "Thal swap request not found" }, { status: 404 });
     }
+
+    const callerResult = await getCaller(req);
+    if (!callerResult.ok) return callerResult.response;
+    const denied = swapDecisionDenied(callerResult.caller, swap, "target");
+    if (denied) return denied;
 
     if (isAccept) {
       swap.targetCaptainDecision = "Accepted";

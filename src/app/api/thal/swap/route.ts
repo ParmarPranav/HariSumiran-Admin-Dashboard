@@ -2,10 +2,22 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { ThalSwapRequest, ThalSchedule, ActionableNotification, Family } from "@/models";
 import { initialThalSwapRequests } from "@/lib/seedData";
+import { buildRoleSwapFilter } from "@/lib/authScope";
+import { getCaller, forbidden, swapDecisionDenied } from "@/lib/session";
 
 export async function GET(req: Request) {
   try {
     await connectDB();
+    const callerResult = await getCaller(req);
+    if (!callerResult.ok) return callerResult.response;
+    const { caller } = callerResult;
+
+    // Role-scoped session: captains see only swaps their family is part of.
+    if (caller.mode === "token" && !caller.scope.isAdmin) {
+      const own = await ThalSwapRequest.find(buildRoleSwapFilter(caller.scope)).sort({ createdAt: -1 });
+      return NextResponse.json({ success: true, swapRequests: own });
+    }
+
     let swapRequests = await ThalSwapRequest.find({}).sort({ createdAt: -1 });
     if (!swapRequests || swapRequests.length === 0) {
       swapRequests = initialThalSwapRequests as any;
@@ -37,8 +49,16 @@ export async function POST(req: Request) {
       reason,
     } = body;
 
-    const reqFamilyId = requesterFamilyId || requestingFamilyId;
+    let reqFamilyId = requesterFamilyId || requestingFamilyId;
     let resolvedSwapType = swapType || (swapTargetType === "AdminPool" ? "admin_open_swap" : "family_to_family");
+
+    const callerResult = await getCaller(req);
+    if (!callerResult.ok) return callerResult.response;
+    const { caller } = callerResult;
+    const scopedCaptain = caller.mode === "token" && !caller.scope.isAdmin;
+    if (scopedCaptain && caller.scope.activeRole !== "captain") {
+      return forbidden("Only Thal Captains can request a Thal swap.");
+    }
 
     if (!schedId || !reason) {
       return NextResponse.json(
@@ -54,6 +74,22 @@ export async function POST(req: Request) {
     }
     if (!schedule) {
       schedule = await ThalSchedule.findOne({ scheduleCode: schedId });
+    }
+
+    if (scopedCaptain) {
+      // Captains swap only their own family's turn, and always via the Admin pool:
+      // they never see or pick another family.
+      const keys = caller.scope.familyKeys || [];
+      if (!schedule || !keys.includes(schedule.assignedFamilyId)) {
+        return forbidden("You can only request a swap for your own family's Thal turn.");
+      }
+      reqFamilyId = schedule.assignedFamilyId;
+      requestingFamilyName = schedule.assignedFamilyName;
+      requestingCaptainName = schedule.captainName || caller.user?.name || "Captain";
+      resolvedSwapType = "admin_open_swap";
+      targetFamilyId = undefined;
+      targetFamilyName = undefined;
+      targetCaptainName = undefined;
     }
 
     if (schedule) {
@@ -166,6 +202,15 @@ export async function PUT(req: Request) {
     if (!swap) {
       return NextResponse.json({ success: false, error: "Swap request not found" }, { status: 404 });
     }
+
+    const callerResult = await getCaller(req);
+    if (!callerResult.ok) return callerResult.response;
+    const denied = swapDecisionDenied(
+      callerResult.caller,
+      swap,
+      typeof action === "string" && action.startsWith("target_") ? "target" : "admin"
+    );
+    if (denied) return denied;
 
     // Step 2: Target Captain Decision
     if (action === "target_accept") {

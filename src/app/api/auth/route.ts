@@ -5,6 +5,7 @@ import { initialUsers } from "@/lib/seedData";
 import { resolveUserScope } from "@/lib/authScope";
 import { sendWhatsAppOtp } from "@/lib/whatsapp";
 import { sendEmailOtp, sendNewUserOnboardingAlert } from "@/lib/email";
+import { getCaller, sanitizeUser } from "@/lib/session";
 
 export async function POST(req: Request) {
   try {
@@ -36,7 +37,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         success: true,
         message: "Unlock successful",
-        user: matchedUser,
+        user: sanitizeUser(matchedUser),
         scope,
         token: "jwt_token_" + Date.now(),
       });
@@ -225,7 +226,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         success: true,
         message: "Devotee successfully registered with unique mobile number",
-        user: newUser,
+        user: sanitizeUser(newUser),
         member: newMember,
         token: "jwt_token_" + Date.now(),
       });
@@ -425,6 +426,15 @@ export async function POST(req: Request) {
 export async function GET(req: Request) {
   try {
     await connectDB();
+    const result = await getCaller(req);
+    if (!result.ok) return result.response;
+    const { caller } = result;
+
+    // Role-scoped app session: non-admins only get their own record.
+    if (caller.mode === "token" && !caller.scope.isAdmin) {
+      return NextResponse.json({ success: true, users: [sanitizeUser(caller.user)], personas: [] });
+    }
+
     let users = await User.find({ active: true });
 
     if (!users || users.length === 0) {
@@ -435,7 +445,8 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
       success: true,
-      users,
+      // Never send PINs, passwords or device tokens to clients.
+      users: users.map(sanitizeUser),
       personas: initialUsers.map((u) => ({
         name: u.name,
         phone: u.phone,

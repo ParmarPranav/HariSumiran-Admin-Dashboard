@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { Sabha, AuditLog } from "@/models";
+import { buildRoleSabhaFilter } from "@/lib/authScope";
+import { getCaller, forbidden } from "@/lib/session";
 
 export async function GET(req: Request) {
   try {
@@ -15,7 +17,12 @@ export async function GET(req: Request) {
     if (status && status !== "All") query.status = status;
     if (date) query.date = date;
 
-    const sabhas = await Sabha.find(query).sort({ date: -1, startTime: -1 });
+    const callerResult = await getCaller(req);
+    if (!callerResult.ok) return callerResult.response;
+    const { caller } = callerResult;
+    const filter = caller.mode === "token" ? buildRoleSabhaFilter(caller.scope, query) : query;
+
+    const sabhas = await Sabha.find(filter).sort({ date: -1, startTime: -1 });
     return NextResponse.json({ success: true, count: sabhas.length, sabhas });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -25,7 +32,17 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     await connectDB();
+    const callerResult = await getCaller(req);
+    if (!callerResult.ok) return callerResult.response;
+    const { caller } = callerResult;
     const body = await req.json();
+    if (caller.mode === "token" && !caller.scope.isAdmin) {
+      const types = caller.scope.allowedSabhaTypes;
+      const allowed =
+        caller.scope.activeRole === "karyakarta" &&
+        (types.length === 0 || types.includes(body.type || "Evening Sabha"));
+      if (!allowed) return forbidden("You can only schedule sabhas for your assigned sabha types.");
+    }
     const {
       title,
       gujaratiTitle,

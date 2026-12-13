@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { Sabha, SabhaAttendance, Member, AuditLog } from "@/models";
+import { karyakartaCoversMember, buildRoleMemberFilter } from "@/lib/authScope";
+import { getCaller, forbidden } from "@/lib/session";
 
 export async function GET(req: Request) {
   try {
@@ -12,8 +14,12 @@ export async function GET(req: Request) {
       return NextResponse.json({ success: false, error: "sabhaId is required" }, { status: 400 });
     }
 
+    const callerResult = await getCaller(req);
+    if (!callerResult.ok) return callerResult.response;
+    const { caller } = callerResult;
+
     const records = await SabhaAttendance.find({ sabhaId }).sort({ markedAt: -1 });
-    const members = await Member.find({});
+    const members = await Member.find(caller.mode === "token" ? buildRoleMemberFilter(caller.scope) : {});
 
     const markedMemberIds = new Set(records.filter((r) => r.status === "Present").map((r) => r.memberId));
 
@@ -69,6 +75,12 @@ export async function POST(req: Request) {
         { success: false, error: "Member not found with provided QR or Code." },
         { status: 404 }
       );
+    }
+
+    const callerResult = await getCaller(req);
+    if (!callerResult.ok) return callerResult.response;
+    if (callerResult.caller.mode === "token" && !karyakartaCoversMember(callerResult.caller.scope, member)) {
+      return forbidden("This devotee is outside your assigned zones / sabha types.");
     }
 
     // Check if already marked

@@ -54,7 +54,9 @@ import { ResponsibilityType, SabhaCategoryType } from "@/models";
 
 interface ResponsibilityScope {
   sabhaType?: SabhaCategoryType;
+  sabhaTypes?: SabhaCategoryType[];
   zone?: string;
+  zones?: string[];
   area?: string;
   familyId?: string;
   department?: string;
@@ -110,6 +112,44 @@ const SABHA_CATEGORIES: SabhaCategoryType[] = [
   "Bal Sabha",
 ];
 
+/** Toggle-chip multi-select used for a Karyakarta's zones and sabha types. */
+function MultiChipSelect<T extends string>({
+  options,
+  selected,
+  onChange,
+  emptyHint,
+}: {
+  options: readonly T[];
+  selected: T[];
+  onChange: (next: T[]) => void;
+  emptyHint?: string;
+}) {
+  return (
+    <div>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((opt) => {
+          const on = selected.includes(opt);
+          return (
+            <button
+              key={opt}
+              type="button"
+              onClick={() => onChange(on ? selected.filter((v) => v !== opt) : [...selected, opt])}
+              className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold transition ${
+                on
+                  ? "bg-amber-500 border-amber-500 text-white"
+                  : "bg-white border-stone-300 text-stone-600 hover:border-amber-400"
+              }`}
+            >
+              {opt}
+            </button>
+          );
+        })}
+      </div>
+      {selected.length === 0 && emptyHint && <p className="mt-1 text-[10px] text-stone-500">{emptyHint}</p>}
+    </div>
+  );
+}
+
 const ZONE_OPTIONS = [
   "City Area Zone",
   "North Nadiad",
@@ -161,6 +201,8 @@ function SuperAdminContent() {
   const [assignGujaratiTitle, setAssignGujaratiTitle] = useState("સભા કાર્યકર્તા");
   const [assignSabhaType, setAssignSabhaType] = useState<SabhaCategoryType>("Youth Male");
   const [assignZone, setAssignZone] = useState("North Nadiad");
+  const [assignZones, setAssignZones] = useState<string[]>([]);
+  const [assignSabhaTypes, setAssignSabhaTypes] = useState<SabhaCategoryType[]>([]);
   const [assignArea, setAssignArea] = useState("");
   const [assignDepartment, setAssignDepartment] = useState("");
   const [assignFamilyId, setAssignFamilyId] = useState("");
@@ -172,6 +214,8 @@ function SuperAdminContent() {
   const [editGujaratiTitle, setEditGujaratiTitle] = useState("");
   const [editSabhaType, setEditSabhaType] = useState<SabhaCategoryType>("Youth Male");
   const [editZone, setEditZone] = useState("");
+  const [editZones, setEditZones] = useState<string[]>([]);
+  const [editSabhaTypes, setEditSabhaTypes] = useState<SabhaCategoryType[]>([]);
   const [editArea, setEditArea] = useState("");
   const [editDepartment, setEditDepartment] = useState("");
   const [editFamilyId, setEditFamilyId] = useState("");
@@ -313,6 +357,8 @@ function SuperAdminContent() {
     setAssignGujaratiTitle("સભા કાર્યકર્તા");
     setAssignSabhaType("Youth Male");
     setAssignZone("North Nadiad");
+    setAssignZones([]);
+    setAssignSabhaTypes([]);
     setAssignArea("");
     setAssignDepartment("");
     setAssignFamilyId(u.familyId || "");
@@ -356,11 +402,19 @@ function SuperAdminContent() {
     try {
       const scope: ResponsibilityScope = {};
       if (assignRoleType === "sabha_karyakarta") {
-        scope.sabhaType = assignSabhaType;
-        if (assignZone) scope.zone = assignZone;
+        if (assignZones.length === 0) {
+          toast.error("Select at least one zone for this Karyakarta.");
+          return;
+        }
+        scope.zones = assignZones;
+        scope.sabhaTypes = assignSabhaTypes;
         if (assignArea) scope.area = assignArea;
       } else if (assignRoleType === "thal_captain") {
-        if (assignFamilyId) scope.familyId = assignFamilyId;
+        if (!assignFamilyId.trim()) {
+          toast.error("Enter the family this Thal Captain belongs to.");
+          return;
+        }
+        scope.familyId = assignFamilyId.trim();
         if (assignArea) scope.area = assignArea;
       } else if (assignRoleType === "main_cook" || assignRoleType === "sub_cook") {
         scope.department = assignDepartment || "Kitchen (Mahaprasad)";
@@ -477,6 +531,10 @@ function SuperAdminContent() {
     setEditGujaratiTitle(resp.gujaratiTitle || "");
     setEditSabhaType(resp.scope?.sabhaType || "Youth Male");
     setEditZone(resp.scope?.zone || "");
+    setEditZones(Array.from(new Set([...(resp.scope?.zones || []), ...(resp.scope?.zone ? [resp.scope.zone] : [])])));
+    setEditSabhaTypes(
+      Array.from(new Set([...(resp.scope?.sabhaTypes || []), ...(resp.scope?.sabhaType ? [resp.scope.sabhaType] : [])]))
+    );
     setEditArea(resp.scope?.area || "");
     setEditDepartment(resp.scope?.department || "");
     setEditFamilyId(resp.scope?.familyId || "");
@@ -489,13 +547,21 @@ function SuperAdminContent() {
 
     setSavingEdit(true);
     try {
-      const scope: ResponsibilityScope = {
-        zone: editZone,
-        area: editArea,
-        department: editDepartment,
-        familyId: editFamilyId,
-        sabhaType: editSabhaType,
-      };
+      const editingType = selectedUser.responsibilities?.[editingRoleIndex]?.type;
+      const scope: ResponsibilityScope =
+        editingType === "sabha_karyakarta"
+          ? { zones: editZones, sabhaTypes: editSabhaTypes, area: editArea, department: editDepartment }
+          : {
+              zone: editZone,
+              area: editArea,
+              department: editDepartment,
+              familyId: editFamilyId,
+              sabhaType: editSabhaType,
+            };
+      if (editingType === "sabha_karyakarta" && editZones.length === 0) {
+        toast.error("Select at least one zone for this Karyakarta.");
+        return;
+      }
 
       const res = await fetch(`/api/super-admin/users/${selectedUser._id}/roles`, {
         method: "PUT",
@@ -2057,20 +2123,19 @@ function SuperAdminContent() {
                                 </div>
 
                                 {resp.type === "sabha_karyakarta" && (
-                                  <div>
-                                    <label className="font-semibold text-stone-700 block mb-1">Sabha Category</label>
-                                    <select
-                                      value={editSabhaType}
-                                      onChange={(e) => setEditSabhaType(e.target.value as SabhaCategoryType)}
-                                      className="w-full px-3 py-1.5 rounded-xl border border-stone-300 text-xs bg-white focus:outline-hidden focus:border-amber-500"
-                                    >
-                                      {SABHA_CATEGORIES.map((s) => (
-                                        <option key={s} value={s}>{s}</option>
-                                      ))}
-                                    </select>
-                                  </div>
+                                  <>
+                                    <div className="sm:col-span-2">
+                                      <label className="font-semibold text-stone-700 block mb-1">Zones (one or more)</label>
+                                      <MultiChipSelect options={ZONE_OPTIONS} selected={editZones} onChange={setEditZones} emptyHint="Required: pick at least one zone." />
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                      <label className="font-semibold text-stone-700 block mb-1">Sabha Types</label>
+                                      <MultiChipSelect options={SABHA_CATEGORIES} selected={editSabhaTypes} onChange={setEditSabhaTypes} emptyHint="None selected = all sabha types in these zones." />
+                                    </div>
+                                  </>
                                 )}
 
+                                {resp.type !== "sabha_karyakarta" && (
                                 <div>
                                   <label className="font-semibold text-stone-700 block mb-1">Operational Zone</label>
                                   <select
@@ -2084,6 +2149,7 @@ function SuperAdminContent() {
                                     ))}
                                   </select>
                                 </div>
+                                )}
 
                                 <div>
                                   <label className="font-semibold text-stone-700 block mb-1">Department</label>
@@ -2218,21 +2284,20 @@ function SuperAdminContent() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {/* Sabha Category (for sabha_karyakarta) */}
                       {assignRoleType === "sabha_karyakarta" && (
-                        <div>
-                          <label className="font-semibold text-stone-700 block mb-1">Sabha Category</label>
-                          <select
-                            value={assignSabhaType}
-                            onChange={(e) => setAssignSabhaType(e.target.value as SabhaCategoryType)}
-                            className="w-full px-3 py-1.5 rounded-xl border border-stone-300 text-xs bg-white focus:outline-hidden focus:border-amber-500"
-                          >
-                            {SABHA_CATEGORIES.map((cat) => (
-                              <option key={cat} value={cat}>{cat}</option>
-                            ))}
-                          </select>
-                        </div>
+                        <>
+                          <div className="sm:col-span-2">
+                            <label className="font-semibold text-stone-700 block mb-1">Zones (one or more)</label>
+                            <MultiChipSelect options={ZONE_OPTIONS} selected={assignZones} onChange={setAssignZones} emptyHint="Required: pick at least one zone." />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="font-semibold text-stone-700 block mb-1">Sabha Types</label>
+                            <MultiChipSelect options={SABHA_CATEGORIES} selected={assignSabhaTypes} onChange={setAssignSabhaTypes} emptyHint="None selected = all sabha types in these zones." />
+                          </div>
+                        </>
                       )}
 
-                      {/* Zone Selection */}
+                      {/* Zone Selection (single zone for non-karyakarta roles) */}
+                      {assignRoleType !== "sabha_karyakarta" && (
                       <div>
                         <label className="font-semibold text-stone-700 block mb-1">Geographic Zone</label>
                         <select
@@ -2246,6 +2311,7 @@ function SuperAdminContent() {
                           ))}
                         </select>
                       </div>
+                      )}
 
                       {/* Area / Neighborhood */}
                       <div>
@@ -2274,7 +2340,7 @@ function SuperAdminContent() {
                       {/* Family ID (for thal_captain) */}
                       {assignRoleType === "thal_captain" && (
                         <div>
-                          <label className="font-semibold text-stone-700 block mb-1">Family Code / ID</label>
+                          <label className="font-semibold text-stone-700 block mb-1">Family Code / ID (required)</label>
                           <input
                             type="text"
                             value={assignFamilyId}
