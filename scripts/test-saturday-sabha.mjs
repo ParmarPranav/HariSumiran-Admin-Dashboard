@@ -7,13 +7,11 @@ import {
   youthSabhaCode,
 } from "../src/lib/saturday-sabha-calendar.ts";
 
-test("keeps eight Saturdays across the year boundary in India time", () => {
-  const dates = upcomingSaturdays(new Date("2026-12-31T22:30:00Z"));
-  assert.equal(dates.length, 8);
-  assert.deepEqual(dates.slice(0, 2), ["2027-01-02", "2027-01-09"]);
-  assert.equal(dates[7], "2027-02-20");
-  assert(dates.every(isSaturday));
-  assert.equal(new Set(dates.map(youthSabhaCode)).size, 8);
+test("selects only the next Saturday in India time", () => {
+  assert.deepEqual(upcomingSaturdays(new Date("2026-12-13T11:00:00Z")), ["2026-12-19"]);
+  assert.deepEqual(upcomingSaturdays(new Date("2026-12-22T11:00:00Z")), ["2026-12-26"]);
+  assert.deepEqual(upcomingSaturdays(new Date("2026-12-31T22:30:00Z")), ["2027-01-02"]);
+  assert.equal(youthSabhaCode("2027-01-02"), "SAB-YOUTH-20270102");
 });
 
 test("includes today before Sabha starts and skips it at 8:30 PM IST", () => {

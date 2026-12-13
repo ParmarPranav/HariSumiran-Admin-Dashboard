@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { AuditLog, Sabha } from "@/models";
 import { ensureSaturdaySabha } from "@/lib/saturday-sabha";
-import { canScheduleSaturday, YOUTH_SABHA } from "@/lib/saturday-sabha-calendar";
+import { upcomingSaturdays, YOUTH_SABHA } from "@/lib/saturday-sabha-calendar";
 
 export async function GET(req: Request) {
   try {
@@ -31,9 +31,9 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ success: false, error: "Invalid Sabha details." }, { status: 400 });
   }
-  if (!body || typeof body.date !== "string" || !canScheduleSaturday(body.date)) {
+  if (!body || body.date !== upcomingSaturdays()[0]) {
     return NextResponse.json(
-      { success: false, error: "Choose an upcoming Saturday in India time." },
+      { success: false, error: "Choose the next Saturday in India time." },
       { status: 400 },
     );
   }

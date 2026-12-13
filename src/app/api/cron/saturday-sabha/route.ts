@@ -13,13 +13,9 @@ export async function GET(req: Request) {
 
   try {
     await connectDB();
-    const dates = upcomingSaturdays();
-    let created = 0;
-    for (const date of dates) {
-      const result = await ensureSaturdaySabha(date);
-      if (result.created) created++;
-    }
-    return NextResponse.json({ success: true, checked: dates.length, created });
+    const [date] = upcomingSaturdays();
+    const { created } = await ensureSaturdaySabha(date);
+    return NextResponse.json({ success: true, date, created });
   } catch (error) {
     console.error("Saturday Sabha reconciliation failed", error instanceof Error ? error.name : "Unknown error");
     return NextResponse.json({ success: false }, { status: 500 });

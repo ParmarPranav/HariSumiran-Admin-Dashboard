@@ -1,5 +1,5 @@
 {
   "crons": [
-    { "path": "/api/cron/saturday-sabha", "schedule": "0 3 * * *" }
+    { "path": "/api/cron/saturday-sabha", "schedule": "30 18 * * *" }
   ]
 }

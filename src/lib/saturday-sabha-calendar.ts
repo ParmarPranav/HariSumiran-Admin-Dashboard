@@ -50,7 +50,7 @@ export function canScheduleSaturday(date: string, now = new Date()): boolean {
   return date > today.date || (date === today.date && today.time < YOUTH_SABHA.startTime);
 }
 
-export function upcomingSaturdays(now = new Date(), count = 8): string[] {
+export function upcomingSaturdays(now = new Date(), count = 1): string[] {
   const today = mandirCalendar(now);
   const day = new Date(`${today.date}T00:00:00Z`);
   const daysUntilSaturday = (6 - day.getUTCDay() + 7) % 7;
